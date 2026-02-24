@@ -1,0 +1,698 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mondocalcio — La voce dei tifosi</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Oswald:wght@400;600;700&family=Barlow:ital,wght@0,400;0,500;0,600;1,400&family=Barlow+Condensed:wght@700;800&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+  :root {
+    --grass: #1a7a2e;
+    --grass-light: #25a63e;
+    --grass-dark: #0f4e1c;
+    --white: #f5f5f0;
+    --yellow: #f5c518;
+    --red: #d63b2f;
+    --text: #111209;
+  }
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: 'Barlow', sans-serif;
+    background: var(--text);
+    color: var(--white);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+  body::before {
+    content: '';
+    position: fixed; inset: 0;
+    background: repeating-linear-gradient(180deg, transparent 0px, transparent 38px, rgba(255,255,255,0.025) 38px, rgba(255,255,255,0.025) 76px);
+    pointer-events: none; z-index: 0;
+  }
+
+  /* HEADER */
+  header {
+    position: relative;
+    background: var(--grass-dark);
+    border-bottom: 4px solid var(--grass-light);
+    overflow: hidden; z-index: 10;
+  }
+  header::after {
+    content: '';
+    position: absolute; bottom: 0; left: 0; right: 0; height: 3px;
+    background: linear-gradient(90deg, var(--yellow), var(--grass-light), var(--yellow));
+    animation: shimmer 3s linear infinite; background-size: 200% 100%;
+  }
+  @keyframes shimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
+
+  .header-top {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 18px 36px; gap: 20px;
+  }
+  .logo { display: flex; align-items: center; gap: 14px; }
+  .logo-icon {
+    width: 52px; height: 52px; background: var(--yellow);
+    border-radius: 50%; display: flex; align-items: center; justify-content: center;
+    font-size: 26px; flex-shrink: 0;
+    animation: spin-slow 12s linear infinite;
+    box-shadow: 0 0 0 4px var(--grass), 0 0 20px rgba(245,197,24,0.4);
+  }
+  @keyframes spin-slow { to { transform: rotate(360deg); } }
+  .logo-text { display: flex; flex-direction: column; line-height: 1; }
+  .logo-title { font-family: 'Barlow Condensed', sans-serif; font-size: 2.2rem; font-weight: 800; letter-spacing: 2px; text-transform: uppercase; }
+  .logo-title span { color: var(--yellow); }
+  .logo-sub { font-size: 0.75rem; letter-spacing: 3px; text-transform: uppercase; color: rgba(245,245,240,0.6); margin-top: 3px; }
+
+  .header-right { display: flex; align-items: center; gap: 16px; }
+
+  .stat-pill {
+    display: flex; flex-direction: column; align-items: center;
+    background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.1);
+    border-radius: 8px; padding: 8px 16px; min-width: 80px;
+  }
+  .stat-pill .val { font-family: 'Oswald', sans-serif; font-size: 1.4rem; font-weight: 700; color: var(--yellow); line-height: 1; }
+  .stat-pill .lbl { font-size: 0.65rem; letter-spacing: 1.5px; text-transform: uppercase; color: rgba(245,245,240,0.5); margin-top: 3px; }
+
+  .db-status {
+    display: flex; align-items: center; gap: 6px;
+    font-size: 0.72rem; font-family: 'Oswald', sans-serif;
+    letter-spacing: 1px; text-transform: uppercase;
+    padding: 5px 12px; border-radius: 20px;
+    border: 1px solid rgba(255,255,255,0.1);
+    background: rgba(255,255,255,0.05); transition: all .3s;
+  }
+  .db-status .dot { width: 7px; height: 7px; border-radius: 50%; background: #888; transition: background .3s; animation: pulse-dot 2s infinite; }
+  .db-status.connected .dot { background: var(--grass-light); }
+  .db-status.connected { border-color: rgba(37,166,62,0.4); color: var(--grass-light); }
+  .db-status.error .dot { background: var(--red); animation: none; }
+  .db-status.error { border-color: rgba(214,59,47,0.4); color: var(--red); }
+  @keyframes pulse-dot { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
+
+  /* TICKER */
+  .ticker { background: var(--grass); padding: 8px 0; overflow: hidden; white-space: nowrap; }
+  .ticker-inner { display: inline-flex; animation: ticker 30s linear infinite; }
+  @keyframes ticker { 0% { transform: translateX(0); } 100% { transform: translateX(-50%); } }
+  .ticker-item { font-family: 'Oswald', sans-serif; font-size: 0.8rem; font-weight: 600; letter-spacing: 1px; text-transform: uppercase; padding: 0 32px; opacity: 0.9; }
+  .ticker-item::before { content: '⚽'; margin-right: 10px; }
+
+  /* LAYOUT */
+  .page {
+    position: relative; z-index: 1;
+    max-width: 1100px; margin: 0 auto;
+    padding: 40px 24px 80px;
+    display: grid; grid-template-columns: 1fr 320px; gap: 32px;
+  }
+
+  /* COMPOSE */
+  .compose {
+    background: linear-gradient(135deg, #1c1c14, #0f1a0e);
+    border: 1px solid rgba(37,166,62,0.3);
+    border-radius: 16px; padding: 28px; margin-bottom: 32px;
+    position: relative; overflow: hidden;
+  }
+  .compose::before {
+    content: ''; position: absolute; top: 0; left: 0; right: 0; height: 3px;
+    background: linear-gradient(90deg, var(--grass-light), var(--yellow), var(--grass-light));
+  }
+  .compose-header { display: flex; align-items: center; gap: 12px; margin-bottom: 22px; }
+  .compose-avatar {
+    width: 44px; height: 44px;
+    background: linear-gradient(135deg, var(--grass), var(--grass-light));
+    border-radius: 50%; display: flex; align-items: center; justify-content: center;
+    font-size: 20px; border: 2px solid var(--grass-light); flex-shrink: 0;
+  }
+  .compose-info .name { font-weight: 600; font-size: 0.95rem; }
+  .compose-info .prompt { font-size: 0.78rem; color: rgba(245,245,240,0.45); }
+
+  .form-row { display: flex; gap: 12px; margin-bottom: 14px; }
+  .field-wrap { display: flex; flex-direction: column; gap: 5px; flex: 1; }
+  .field-label { font-size: 0.68rem; letter-spacing: 1.5px; text-transform: uppercase; color: rgba(245,245,240,0.4); font-weight: 600; }
+
+  .text-input, .team-select, .textarea {
+    background: rgba(255,255,255,0.05);
+    border: 1px solid rgba(37,166,62,0.25);
+    border-radius: 8px; color: var(--white);
+    font-family: 'Barlow', sans-serif; font-size: 0.9rem;
+    padding: 10px 14px; outline: none;
+    transition: border-color .2s, box-shadow .2s; width: 100%;
+  }
+  .text-input::placeholder, .textarea::placeholder { color: rgba(245,245,240,0.3); }
+  .text-input:focus, .team-select:focus, .textarea:focus {
+    border-color: var(--grass-light);
+    box-shadow: 0 0 0 3px rgba(37,166,62,0.15);
+  }
+  .team-select option { background: #1c1c14; }
+  .textarea { resize: vertical; min-height: 100px; line-height: 1.6; font-size: 1rem; }
+
+  .compose-footer { display: flex; align-items: center; justify-content: space-between; margin-top: 14px; flex-wrap: wrap; gap: 10px; }
+  .emoji-bar { display: flex; gap: 6px; }
+  .emoji-btn { background: rgba(255,255,255,0.06); border: none; border-radius: 6px; cursor: pointer; font-size: 1.1rem; padding: 6px 8px; transition: background .15s, transform .15s; }
+  .emoji-btn:hover { background: rgba(255,255,255,0.15); transform: scale(1.2); }
+  .char-count { font-size: 0.78rem; color: rgba(245,245,240,0.35); }
+  .char-count.warn { color: var(--yellow); }
+  .char-count.over { color: var(--red); }
+
+  .submit-btn {
+    background: linear-gradient(135deg, var(--grass), var(--grass-light));
+    border: none; border-radius: 8px; color: var(--white);
+    cursor: pointer; font-family: 'Oswald', sans-serif;
+    font-size: 0.95rem; font-weight: 600; letter-spacing: 1.5px; text-transform: uppercase;
+    padding: 12px 28px; display: flex; align-items: center; gap: 8px;
+    transition: opacity .2s, transform .1s, box-shadow .2s;
+    box-shadow: 0 4px 16px rgba(26,122,46,0.4);
+  }
+  .submit-btn:hover:not(:disabled) { opacity: 0.9; transform: translateY(-2px); box-shadow: 0 6px 24px rgba(26,122,46,0.5); }
+  .submit-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .spinner { width: 14px; height: 14px; border: 2px solid rgba(255,255,255,0.3); border-top-color: white; border-radius: 50%; animation: spin .6s linear infinite; display: none; }
+  .loading .spinner { display: block; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* FEED */
+  .feed-header { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
+  .feed-title { font-family: 'Barlow Condensed', sans-serif; font-size: 1.5rem; font-weight: 800; text-transform: uppercase; letter-spacing: 2px; }
+  .feed-title span { color: var(--grass-light); }
+  .live-badge { background: var(--red); color: white; font-family: 'Oswald', sans-serif; font-size: 0.65rem; font-weight: 700; letter-spacing: 2px; text-transform: uppercase; padding: 4px 8px; border-radius: 4px; animation: pulse-red 1.8s infinite; }
+  @keyframes pulse-red { 0%, 100% { opacity: 1; } 50% { opacity: 0.6; } }
+
+  .realtime-bar {
+    display: flex; align-items: center; gap: 8px;
+    font-size: 0.72rem; color: rgba(245,245,240,0.4);
+    margin-bottom: 16px; padding: 8px 12px;
+    background: rgba(37,166,62,0.06);
+    border: 1px solid rgba(37,166,62,0.12); border-radius: 8px;
+  }
+  .realtime-bar .rt-dot { width: 6px; height: 6px; border-radius: 50%; background: #666; }
+  .realtime-bar.active .rt-dot { background: var(--grass-light); animation: pulse-dot 2s infinite; }
+
+  .feed-tabs { display: flex; margin-bottom: 24px; background: rgba(255,255,255,0.04); border-radius: 8px; padding: 4px; gap: 0; }
+  .tab { flex: 1; background: transparent; border: none; color: rgba(245,245,240,0.5); cursor: pointer; font-family: 'Oswald', sans-serif; font-size: 0.82rem; font-weight: 600; letter-spacing: 1px; text-transform: uppercase; padding: 9px; border-radius: 6px; transition: background .2s, color .2s; }
+  .tab.active { background: var(--grass-dark); color: var(--white); box-shadow: 0 2px 8px rgba(0,0,0,0.3); }
+
+  /* POST CARD */
+  .post-list { display: flex; flex-direction: column; gap: 16px; }
+  .post-card {
+    background: linear-gradient(135deg, #181814, #0f1a0e);
+    border: 1px solid rgba(37,166,62,0.18); border-radius: 14px; padding: 20px;
+    position: relative; overflow: hidden;
+    transition: transform .2s, border-color .2s;
+    animation: post-in .4s cubic-bezier(0.16,1,0.3,1) both;
+  }
+  @keyframes post-in { from { opacity: 0; transform: translateY(20px) scale(0.97); } to { opacity: 1; transform: translateY(0) scale(1); } }
+  .post-card:hover { transform: translateY(-2px); border-color: rgba(37,166,62,0.4); }
+  .post-card.fresh { border-color: rgba(245,197,24,0.4); box-shadow: 0 0 20px rgba(245,197,24,0.08); animation: post-in .5s cubic-bezier(0.16,1,0.3,1) both, fade-border 3s ease-out 0.5s forwards; }
+  @keyframes fade-border { to { border-color: rgba(37,166,62,0.18); box-shadow: none; } }
+
+  .post-top { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 12px; }
+  .post-avatar { width: 40px; height: 40px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 18px; font-weight: 700; flex-shrink: 0; border: 2px solid; }
+  .post-meta { flex: 1; min-width: 0; }
+  .post-meta .author { font-family: 'Oswald', sans-serif; font-size: 1rem; font-weight: 600; }
+  .team-tag { display: inline-block; font-size: 0.68rem; font-weight: 600; letter-spacing: 1px; text-transform: uppercase; padding: 2px 7px; border-radius: 4px; margin-left: 8px; vertical-align: middle; }
+  .post-meta .time { font-size: 0.75rem; color: rgba(245,245,240,0.4); margin-top: 2px; }
+  .post-title { font-family: 'Oswald', sans-serif; font-size: 1.05rem; font-weight: 600; margin-bottom: 6px; letter-spacing: 0.5px; }
+  .post-body { font-size: 0.95rem; line-height: 1.65; color: rgba(245,245,240,0.82); margin-bottom: 14px; word-break: break-word; }
+
+  .post-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .action-btn { background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.08); border-radius: 20px; color: rgba(245,245,240,0.55); cursor: pointer; font-family: 'Barlow', sans-serif; font-size: 0.8rem; padding: 5px 13px; transition: all .15s; display: flex; align-items: center; gap: 5px; }
+  .action-btn:hover { background: rgba(37,166,62,0.12); border-color: rgba(37,166,62,0.35); color: var(--grass-light); }
+  .action-btn.liked { background: rgba(214,59,47,0.12); border-color: rgba(214,59,47,0.35); color: var(--red); }
+
+  /* SKELETON */
+  .skeleton { background: linear-gradient(135deg,#181814,#0f1a0e); border: 1px solid rgba(37,166,62,0.1); border-radius: 14px; padding: 20px; display: flex; flex-direction: column; gap: 12px; }
+  .skel-line { border-radius: 4px; background: linear-gradient(90deg,rgba(255,255,255,0.04) 25%,rgba(255,255,255,0.08) 50%,rgba(255,255,255,0.04) 75%); background-size: 200% 100%; animation: skel 1.5s infinite; }
+  @keyframes skel { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
+
+  /* EMPTY */
+  .empty-state { text-align: center; padding: 48px 24px; color: rgba(245,245,240,0.3); font-style: italic; }
+  .empty-state .ball { font-size: 2.5rem; margin-bottom: 12px; display: block; opacity: 0.4; }
+
+  /* SIDEBAR */
+  .sidebar { display: flex; flex-direction: column; gap: 24px; }
+  .sidebar-card { background: linear-gradient(135deg,#181814,#0f1a0e); border: 1px solid rgba(37,166,62,0.2); border-radius: 14px; padding: 22px; position: relative; overflow: hidden; }
+  .sidebar-card::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 2px; background: linear-gradient(90deg, var(--grass), var(--grass-light)); }
+  .sidebar-title { font-family: 'Barlow Condensed', sans-serif; font-size: 1.05rem; font-weight: 800; letter-spacing: 2px; text-transform: uppercase; margin-bottom: 16px; display: flex; align-items: center; gap: 8px; }
+
+  .trending-list { list-style: none; display: flex; flex-direction: column; gap: 10px; }
+  .trending-item { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 8px; cursor: pointer; transition: background .15s; }
+  .trending-item:hover { background: rgba(255,255,255,0.05); }
+  .trend-num { font-family: 'Oswald', sans-serif; font-size: 1.1rem; font-weight: 700; color: var(--grass-light); min-width: 24px; text-align: center; }
+  .trend-text { flex: 1; font-size: 0.88rem; font-weight: 500; color: rgba(245,245,240,0.85); }
+  .trend-posts { font-size: 0.72rem; color: rgba(245,245,240,0.35); }
+
+  .match-card { background: rgba(26,122,46,0.12); border: 1px solid rgba(37,166,62,0.25); border-radius: 10px; padding: 14px; text-align: center; }
+  .match-teams { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
+  .match-team { font-family: 'Oswald', sans-serif; font-size: 0.95rem; font-weight: 600; flex: 1; }
+  .match-team.right { text-align: right; }
+  .match-score { font-family: 'Barlow Condensed', sans-serif; font-size: 2rem; font-weight: 800; color: var(--yellow); letter-spacing: 4px; }
+  .match-minute { font-size: 0.72rem; color: var(--red); font-weight: 600; letter-spacing: 1px; text-transform: uppercase; animation: pulse-red 1.8s infinite; }
+
+  /* TOAST */
+  .toast { position: fixed; bottom: 32px; left: 50%; transform: translateX(-50%) translateY(80px); background: var(--grass); color: white; font-family: 'Oswald', sans-serif; font-size: 0.9rem; font-weight: 600; letter-spacing: 1px; padding: 14px 28px; border-radius: 40px; z-index: 1000; box-shadow: 0 8px 32px rgba(0,0,0,0.4); transition: transform .3s cubic-bezier(0.16,1,0.3,1), opacity .3s; opacity: 0; pointer-events: none; }
+  .toast.show { transform: translateX(-50%) translateY(0); opacity: 1; }
+  .toast.err { background: var(--red); }
+
+  @media (max-width: 768px) {
+    .page { grid-template-columns: 1fr; }
+    .sidebar, .header-right { display: none; }
+    .header-top { padding: 14px 20px; }
+    .page { padding: 24px 16px; }
+    .logo-title { font-size: 1.6rem; }
+    .form-row { flex-direction: column; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="header-top">
+    <div class="logo">
+      <div class="logo-icon">⚽</div>
+      <div class="logo-text">
+        <div class="logo-title">Mondo<span>Calcio</span></div>
+        <div class="logo-sub">La voce dei tifosi</div>
+      </div>
+    </div>
+    <div class="header-right">
+      <div class="stat-pill">
+        <span class="val" id="post-count">—</span>
+        <span class="lbl">Post totali</span>
+      </div>
+      <div class="db-status" id="db-status">
+        <div class="dot"></div>
+        <span id="db-label">Connessione…</span>
+      </div>
+    </div>
+  </div>
+  <div class="ticker">
+    <div class="ticker-inner">
+      <span class="ticker-item">Juventus vs Milan — Domenica 18:00</span>
+      <span class="ticker-item">Napoli in testa alla classifica Serie A</span>
+      <span class="ticker-item">Inter: rinnovo Lautaro in dirittura d'arrivo</span>
+      <span class="ticker-item">Champions League: le italiane agli ottavi</span>
+      <span class="ticker-item">Roma: nuovo tecnico in vista</span>
+      <span class="ticker-item">Juventus vs Milan — Domenica 18:00</span>
+      <span class="ticker-item">Napoli in testa alla classifica Serie A</span>
+      <span class="ticker-item">Inter: rinnovo Lautaro in dirittura d'arrivo</span>
+      <span class="ticker-item">Champions League: le italiane agli ottavi</span>
+      <span class="ticker-item">Roma: nuovo tecnico in vista</span>
+    </div>
+  </div>
+</header>
+
+<div class="page">
+  <!-- MAIN FEED -->
+  <div>
+    <!-- COMPOSE -->
+    <div class="compose">
+      <div class="compose-header">
+        <div class="compose-avatar">🎙️</div>
+        <div class="compose-info">
+          <div class="name">Dì la tua!</div>
+          <div class="prompt">Scrivi un post nella bacheca dei tifosi</div>
+        </div>
+      </div>
+
+      <div class="form-row">
+        <div class="field-wrap">
+          <label class="field-label">Nickname *</label>
+          <input class="text-input" id="f-author" type="text" placeholder="es. Tifoso_Nerazzurro" maxlength="40">
+        </div>
+        <div class="field-wrap" style="max-width:180px">
+          <label class="field-label">Squadra</label>
+          <select class="team-select" id="f-team">
+            <option value="">⚽ Nessuna</option>
+            <option value="Inter">🖤💙 Inter</option>
+            <option value="Juventus">⚫⚪ Juventus</option>
+            <option value="Milan">🔴⚫ Milan</option>
+            <option value="Napoli">💙 Napoli</option>
+            <option value="Roma">🟡🔴 Roma</option>
+            <option value="Lazio">💙⚪ Lazio</option>
+            <option value="Atalanta">🖤💙 Atalanta</option>
+            <option value="Fiorentina">💜 Fiorentina</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="field-wrap" style="margin-bottom:12px">
+        <label class="field-label">Titolo</label>
+        <input class="text-input" id="f-title" type="text" placeholder="Es. Che partita di ieri sera! 🔥" maxlength="100">
+      </div>
+
+      <div class="field-wrap">
+        <label class="field-label">Commento *</label>
+        <textarea class="textarea" id="f-content" placeholder="La tua analisi, sfogo o esultanza da tifoso..."></textarea>
+      </div>
+
+      <div class="compose-footer">
+        <div class="emoji-bar">
+          <button class="emoji-btn" onclick="addEmoji('🔥')">🔥</button>
+          <button class="emoji-btn" onclick="addEmoji('⚽')">⚽</button>
+          <button class="emoji-btn" onclick="addEmoji('💪')">💪</button>
+          <button class="emoji-btn" onclick="addEmoji('🏆')">🏆</button>
+          <button class="emoji-btn" onclick="addEmoji('😤')">😤</button>
+          <button class="emoji-btn" onclick="addEmoji('👏')">👏</button>
+        </div>
+        <span class="char-count" id="char-count">500</span>
+        <button class="submit-btn" id="submit-btn" onclick="publishPost()" disabled>
+          <div class="spinner" id="spinner"></div>
+          <span id="btn-label">PUBBLICA</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- FEED -->
+    <div class="feed-header">
+      <div class="feed-title">Bacheca <span>Tifosi</span></div>
+      <div class="live-badge">● LIVE</div>
+    </div>
+
+    <div class="realtime-bar" id="rt-bar">
+      <div class="rt-dot"></div>
+      <span id="rt-label">Connessione realtime in corso…</span>
+    </div>
+
+    <div class="feed-tabs">
+      <button class="tab active" onclick="setTab(this,'recent')">🕐 Recenti</button>
+      <button class="tab" onclick="setTab(this,'mine')">🙋 I Tuoi</button>
+    </div>
+
+    <div class="post-list" id="post-list">
+      <div class="skeleton"><div class="skel-line" style="height:14px;width:40%"></div><div class="skel-line" style="height:12px;width:80%"></div><div class="skel-line" style="height:12px;width:60%"></div></div>
+      <div class="skeleton"><div class="skel-line" style="height:14px;width:55%"></div><div class="skel-line" style="height:12px;width:90%"></div><div class="skel-line" style="height:12px;width:70%"></div></div>
+    </div>
+  </div>
+
+  <!-- SIDEBAR -->
+  <div class="sidebar">
+    <div class="sidebar-card">
+      <div class="sidebar-title">🟢 Partita in Corso</div>
+      <div class="match-card">
+        <div class="match-teams">
+          <div class="match-team">🔴⚫ Milan</div>
+          <div class="match-score" id="live-score">2 — 1</div>
+          <div class="match-team right">💙 Napoli</div>
+        </div>
+        <div class="match-minute" id="live-min">● 67'</div>
+      </div>
+    </div>
+
+    <div class="sidebar-card">
+      <div class="sidebar-title">📈 Trending</div>
+      <ul class="trending-list">
+        <li class="trending-item"><span class="trend-num">1</span><span class="trend-text">#ScudettoNapoli</span><span class="trend-posts">4.2k</span></li>
+        <li class="trending-item"><span class="trend-num">2</span><span class="trend-text">#DerbyMilano</span><span class="trend-posts">3.1k</span></li>
+        <li class="trending-item"><span class="trend-num">3</span><span class="trend-text">#JuveRinascita</span><span class="trend-posts">2.7k</span></li>
+        <li class="trending-item"><span class="trend-num">4</span><span class="trend-text">#Champions</span><span class="trend-posts">1.9k</span></li>
+        <li class="trending-item"><span class="trend-num">5</span><span class="trend-text">#Lautaro</span><span class="trend-posts">1.4k</span></li>
+      </ul>
+    </div>
+
+    <div class="sidebar-card">
+      <div class="sidebar-title">🗄️ Database</div>
+      <div style="font-size:0.8rem;color:rgba(245,245,240,0.5);line-height:1.9">
+        <div>Provider: <span style="color:var(--grass-light)">Supabase</span></div>
+        <div>Tabella: <span style="color:var(--grass-light)">posts</span></div>
+        <div>Colonne: <span style="color:rgba(245,245,240,0.7)">title · content · author · team</span></div>
+        <div>Realtime: <span id="rt-sidebar" style="color:#888">—</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+// ─── CONFIG ───
+const SUPABASE_URL = 'https://gfmqhruiugtywfncdpwj.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_unsgBU4NZL5xwluhpZmHBA_8vcwtTyY';
+const { createClient } = supabase;
+const db = createClient(SUPABASE_URL, SUPABASE_KEY);
+
+// ─── STATE ───
+const TC = {
+  'Inter':      { bg:'linear-gradient(135deg,#1565c0,#42a5f5)', bd:'#42a5f5', tag:'rgba(21,101,192,0.25)', tc:'#64b5f6' },
+  'Juventus':   { bg:'linear-gradient(135deg,#212121,#757575)', bd:'#9e9e9e', tag:'rgba(100,100,100,0.25)', tc:'#e0e0e0' },
+  'Milan':      { bg:'linear-gradient(135deg,#b71c1c,#ef5350)', bd:'#ef5350', tag:'rgba(183,28,28,0.25)', tc:'#ef9a9a' },
+  'Napoli':     { bg:'linear-gradient(135deg,#1565c0,#1e88e5)', bd:'#1e88e5', tag:'rgba(21,101,192,0.25)', tc:'#90caf9' },
+  'Roma':       { bg:'linear-gradient(135deg,#e65100,#ff8f00)', bd:'#ff8f00', tag:'rgba(230,81,0,0.25)', tc:'#ffcc80' },
+  'Lazio':      { bg:'linear-gradient(135deg,#0288d1,#4fc3f7)', bd:'#4fc3f7', tag:'rgba(2,136,209,0.25)', tc:'#b3e5fc' },
+  'Atalanta':   { bg:'linear-gradient(135deg,#1565c0,#212121)', bd:'#64b5f6', tag:'rgba(21,101,192,0.2)',  tc:'#82b1ff' },
+  'Fiorentina': { bg:'linear-gradient(135deg,#6a1b9a,#ab47bc)', bd:'#ab47bc', tag:'rgba(106,27,154,0.25)', tc:'#ce93d8' },
+};
+const DC = { bg:'linear-gradient(135deg,#424242,#757575)', bd:'#9e9e9e', tag:'rgba(66,66,66,0.25)', tc:'#bdbdbd' };
+const EMOJI = { Inter:'💙', Juventus:'⚫', Milan:'🔴', Napoli:'💙', Roma:'🟡', Lazio:'💙', Atalanta:'🖤', Fiorentina:'💜' };
+
+let posts = [];
+let myIds = JSON.parse(localStorage.getItem('mc_mine') || '[]');
+let liked = new Set(JSON.parse(localStorage.getItem('mc_liked') || '[]'));
+let tab = 'recent';
+
+// ─── HELPERS ───
+function esc(s) { return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+
+function ago(d) {
+  if (!d) return 'Adesso';
+  const s = (Date.now() - new Date(d)) / 1000;
+  if (s < 60) return 'Adesso';
+  if (s < 3600) return Math.floor(s/60) + ' min fa';
+  if (s < 86400) return Math.floor(s/3600) + ' ore fa';
+  return Math.floor(s/86400) + ' gg fa';
+}
+
+// ─── DB STATUS ───
+function dbStatus(state, label) {
+  const el = document.getElementById('db-status');
+  const lbl = document.getElementById('db-label');
+  el.className = 'db-status ' + state;
+  lbl.textContent = label;
+}
+
+// ─── LOAD ───
+async function load() {
+  const { data, error } = await db
+    .from('posts')
+    .select('*')
+    .order('created_at', { ascending: false });
+
+  if (error) {
+    dbStatus('error', 'Errore DB');
+    toast('❌ ' + error.message, true);
+    document.getElementById('post-list').innerHTML =
+      `<div class="empty-state"><span class="ball">❌</span>Errore caricamento.<br><small>${esc(error.message)}</small></div>`;
+    return;
+  }
+
+  dbStatus('connected', 'Supabase ✓');
+  posts = data || [];
+  document.getElementById('post-count').textContent = posts.length;
+  render();
+}
+
+// ─── REALTIME ───
+function setupRealtime() {
+  db.channel('posts-rt')
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'posts' }, ({ new: p }) => {
+      posts.unshift(p);
+      document.getElementById('post-count').textContent = posts.length;
+      if (tab === 'recent') render(p.id);
+      toast('🔔 Nuovo post in bacheca!');
+    })
+    .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'posts' }, ({ old: p }) => {
+      posts = posts.filter(x => x.id !== p.id);
+      document.getElementById('post-count').textContent = posts.length;
+      render();
+    })
+    .subscribe(status => {
+      const bar = document.getElementById('rt-bar');
+      const lbl = document.getElementById('rt-label');
+      const sid = document.getElementById('rt-sidebar');
+      if (status === 'SUBSCRIBED') {
+        bar.classList.add('active');
+        lbl.textContent = 'Aggiornamenti in tempo reale attivi';
+        sid.innerHTML = '<span style="color:var(--grass-light)">Attivo ✓</span>';
+      } else {
+        bar.classList.remove('active');
+        lbl.textContent = 'Realtime non disponibile';
+        sid.innerHTML = '<span style="color:#888">Non attivo</span>';
+      }
+    });
+}
+
+// ─── RENDER ───
+function render(freshId = null) {
+  const list = document.getElementById('post-list');
+  let items = tab === 'mine' ? posts.filter(p => myIds.includes(p.id)) : [...posts];
+
+  if (!items.length) {
+    list.innerHTML = `<div class="empty-state"><span class="ball">⚽</span>${
+      tab === 'mine' ? 'Non hai ancora pubblicato nulla.' : 'La bacheca è vuota.<br>Sii il primo a scrivere!'
+    }</div>`;
+    return;
+  }
+
+  list.innerHTML = items.map((p, i) => {
+    const c = TC[p.team] || DC;
+    const isMine = myIds.includes(p.id);
+    const isLiked = liked.has(p.id);
+    const em = EMOJI[p.team] || '⚽';
+    return `
+      <div class="post-card ${p.id === freshId ? 'fresh' : ''}" style="animation-delay:${i*0.04}s">
+        <div class="post-top">
+          <div class="post-avatar" style="background:${c.bg};border-color:${c.bd};color:#fff">
+            ${(p.author||'A').charAt(0).toUpperCase()}
+          </div>
+          <div class="post-meta">
+            <div>
+              <span class="author">${esc(p.author||'Anonimo')}</span>
+              ${p.team ? `<span class="team-tag" style="background:${c.tag};color:${c.tc}">${em} ${esc(p.team)}</span>` : ''}
+              ${isMine ? `<span class="team-tag" style="background:rgba(245,197,24,0.12);color:#f5c518">✏️ tuo</span>` : ''}
+            </div>
+            <div class="time">${ago(p.created_at)}</div>
+          </div>
+        </div>
+        ${p.title ? `<div class="post-title">${esc(p.title)}</div>` : ''}
+        <div class="post-body">${esc(p.content||'')}</div>
+        <div class="post-actions">
+          <button class="action-btn ${isLiked ? 'liked' : ''}" onclick="toggleLike('${p.id}',this)">
+            <span>${isLiked ? '❤️' : '🤍'}</span>
+            <span id="lk-${p.id}">${isLiked ? 1 : 0}</span>
+          </button>
+          <button class="action-btn" onclick="copyLink()">↗️ Condividi</button>
+          ${isMine ? `<button class="action-btn" onclick="del('${p.id}')" style="margin-left:auto;color:rgba(214,59,47,0.6)">🗑️ Elimina</button>` : ''}
+        </div>
+      </div>`;
+  }).join('');
+}
+
+// ─── PUBLISH ───
+async function publishPost() {
+  const author  = document.getElementById('f-author').value.trim() || 'Tifoso Anonimo';
+  const team    = document.getElementById('f-team').value || null;
+  const title   = document.getElementById('f-title').value.trim() || null;
+  const content = document.getElementById('f-content').value.trim();
+  if (!content) return;
+
+  const btn = document.getElementById('submit-btn');
+  document.getElementById('spinner').style.display = 'block';
+  document.getElementById('btn-label').textContent = 'Pubblicazione…';
+  btn.disabled = true;
+
+  const { data, error } = await db
+    .from('posts')
+    .insert([{ author, team, title, content }])
+    .select()
+    .single();
+
+  document.getElementById('spinner').style.display = 'none';
+  document.getElementById('btn-label').textContent = 'PUBBLICA';
+
+  if (error) {
+    btn.disabled = false;
+    toast('❌ ' + error.message, true);
+    return;
+  }
+
+  myIds.push(data.id);
+  localStorage.setItem('mc_mine', JSON.stringify(myIds));
+
+  document.getElementById('f-content').value = '';
+  document.getElementById('f-title').value = '';
+  updateChar(); updateBtn();
+
+  toast('🔥 Post pubblicato in bacheca!');
+  // The realtime subscription will add it to the feed automatically
+}
+
+// ─── DELETE ───
+async function del(id) {
+  if (!confirm('Eliminare questo post?')) return;
+  const { error } = await db.from('posts').delete().eq('id', id);
+  if (error) { toast('❌ ' + error.message, true); return; }
+  myIds = myIds.filter(i => i !== id);
+  localStorage.setItem('mc_mine', JSON.stringify(myIds));
+  toast('🗑️ Post eliminato');
+}
+
+// ─── LIKE (client side) ───
+function toggleLike(id, btn) {
+  const el = document.getElementById('lk-' + id);
+  if (!el) return;
+  if (liked.has(id)) {
+    liked.delete(id); btn.classList.remove('liked');
+    btn.querySelector('span').textContent = '🤍';
+    el.textContent = Math.max(0, parseInt(el.textContent) - 1);
+  } else {
+    liked.add(id); btn.classList.add('liked');
+    btn.querySelector('span').textContent = '❤️';
+    el.textContent = parseInt(el.textContent) + 1;
+  }
+  localStorage.setItem('mc_liked', JSON.stringify([...liked]));
+  el.animate([{transform:'scale(1.5)'},{transform:'scale(1)'}], {duration:250,easing:'ease-out'});
+}
+
+function copyLink() {
+  navigator.clipboard?.writeText(window.location.href).catch(()=>{});
+  toast('🔗 Link copiato!');
+}
+
+// ─── TABS ───
+function setTab(el, t) {
+  document.querySelectorAll('.tab').forEach(x => x.classList.remove('active'));
+  el.classList.add('active'); tab = t; render();
+}
+
+// ─── CHAR / BTN ───
+function updateChar() {
+  const l = document.getElementById('f-content').value.length;
+  const r = 500 - l;
+  const cc = document.getElementById('char-count');
+  cc.textContent = r;
+  cc.className = 'char-count' + (r < 50 ? (r < 0 ? ' over' : ' warn') : '');
+}
+
+function updateBtn() {
+  const c = document.getElementById('f-content').value.trim();
+  document.getElementById('submit-btn').disabled = !c || c.length > 500;
+}
+
+document.getElementById('f-content').addEventListener('input', () => { updateChar(); updateBtn(); });
+
+// ─── EMOJI ───
+function addEmoji(e) {
+  const ta = document.getElementById('f-content');
+  const p = ta.selectionStart;
+  ta.value = ta.value.slice(0,p) + e + ta.value.slice(p);
+  ta.selectionStart = ta.selectionEnd = p + e.length;
+  ta.focus(); updateChar(); updateBtn();
+}
+
+// ─── TOAST ───
+let toastT;
+function toast(msg, err=false) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.className = 'toast show' + (err ? ' err' : '');
+  clearTimeout(toastT);
+  toastT = setTimeout(() => t.classList.remove('show'), 3000);
+}
+
+// ─── LIVE MATCH (simulato) ───
+let min = 67;
+setInterval(() => {
+  min = Math.min(90, min + 1);
+  document.getElementById('live-min').textContent = `● ${min}'`;
+  if (min < 90 && Math.random() < 0.015) {
+    const parts = document.getElementById('live-score').textContent.split('—').map(s => parseInt(s));
+    const home = Math.random() > 0.5;
+    document.getElementById('live-score').textContent = `${home ? parts[0]+1 : parts[0]} — ${home ? parts[1] : parts[1]+1}`;
+    toast(`⚽ GOOOOOL! ${min}' — partita in corso!`);
+  }
+}, 10000);
+
+// ─── INIT ───
+load();
+setupRealtime();
+</script>
+</body>
+</html>
